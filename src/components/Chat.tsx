@@ -1,26 +1,54 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Send, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
+import { supabase } from '../lib/supabase';
+import { toast } from 'sonner';
 
 export const Chat = () => {
   const { currentUser, messages, users, workspaces, sendMessage } = useApp();
   const [selectedWorkspace, setSelectedWorkspace] = useState<string>('');
   const [messageText, setMessageText] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const handleSend = (e: React.FormEvent) => {
+  // Subscribe to real-time messages
+  useEffect(() => {
+    const channel = supabase
+      .channel('messages')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'messages',
+      }, () => {
+        // Refresh messages when new ones arrive
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!messageText.trim() || !currentUser) return;
 
-    sendMessage({
-      content: messageText,
-      senderId: currentUser.id,
-      workspaceId: selectedWorkspace || undefined,
-      reactions: [],
-      mentions: [],
-    });
-
-    setMessageText('');
+    setLoading(true);
+    try {
+      await sendMessage({
+        content: messageText,
+        senderId: currentUser.id,
+        workspaceId: selectedWorkspace || undefined,
+        reactions: [],
+        mentions: [],
+      });
+      setMessageText('');
+      toast.success('Message sent!');
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to send message');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const filteredMessages = selectedWorkspace
@@ -82,10 +110,11 @@ export const Chat = () => {
             />
             <button
               type="submit"
-              className="bg-purple-600 text-white px-6 py-2 rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2"
+              disabled={loading}
+              className="bg-purple-600 text-white px-6 py-2 rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2 disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
-              Send
+              {loading ? 'Sending...' : 'Send'}
             </button>
           </div>
         </form>

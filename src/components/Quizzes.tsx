@@ -1,14 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Brain, Play, CheckCircle, XCircle } from 'lucide-react';
-import { toast } from 'sonner@2.0.3';
+import { toast } from 'sonner';
+import { supabase } from '../lib/supabase';
 
 export const Quizzes = () => {
-  const { quizzes, submitQuizAttempt, currentUser, workspaces } = useApp();
+  const { quizzes, submitQuizAttempt, currentUser, workspaces, loading } = useApp();
   const [activeQuiz, setActiveQuiz] = useState<string | null>(null);
   const [answers, setAnswers] = useState<number[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [score, setScore] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('quizzes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quizzes' }, () => {})
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const handleStartQuiz = (quizId: string) => {
     const quiz = quizzes.find(q => q.id === quizId);
@@ -19,32 +32,41 @@ export const Quizzes = () => {
     }
   };
 
-  const handleSubmitQuiz = () => {
+  const handleSubmitQuiz = async () => {
     if (!currentUser || !activeQuiz) return;
     
     const quiz = quizzes.find(q => q.id === activeQuiz);
     if (!quiz) return;
 
-    let correct = 0;
-    quiz.questions.forEach((q, i) => {
-      if (answers[i] === q.correctAnswer) correct++;
-    });
+    setSubmitting(true);
+    try {
+      let correct = 0;
+      quiz.questions.forEach((q, i) => {
+        if (answers[i] === q.correctAnswer) correct++;
+      });
 
-    const scorePercent = (correct / quiz.questions.length) * 100;
-    setScore(scorePercent);
-    setShowResults(true);
+      const scorePercent = (correct / quiz.questions.length) * 100;
+      setScore(scorePercent);
+      setShowResults(true);
 
-    submitQuizAttempt({
-      quizId: quiz.id,
-      userId: currentUser.id,
-      answers,
-      score: scorePercent,
-      completedAt: new Date(),
-      timeSpent: 0,
-    });
+      await submitQuizAttempt({
+        quizId: quiz.id,
+        userId: currentUser.id,
+        answers,
+        score: scorePercent,
+        completedAt: new Date(),
+        timeSpent: 0,
+      });
 
-    toast.success(`Quiz completed! Score: ${scorePercent.toFixed(0)}%`);
+      toast.success(`Quiz completed! Score: ${scorePercent.toFixed(0)}%`);
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to submit quiz');
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  if (loading) return <div className="p-8 text-center">Loading quizzes...</div>;
 
   const myQuizzes = quizzes.filter(q => {
     const workspace = workspaces.find(w => w.id === q.workspaceId);
@@ -98,10 +120,10 @@ export const Quizzes = () => {
           <div className="flex gap-3 mt-8">
             <button
               onClick={handleSubmitQuiz}
-              disabled={answers.some(a => a === -1)}
+              disabled={answers.some(a => a === -1) || submitting}
               className="flex-1 bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
             >
-              Submit Quiz
+              {submitting ? 'Submitting...' : 'Submit Quiz'}
             </button>
             <button
               onClick={() => setActiveQuiz(null)}

@@ -75,19 +75,6 @@ export interface QuizAttempt {
   timeSpent: number; // in seconds
 }
 
-export interface StudyRoom {
-  id: string;
-  name: string;
-  createdBy: string;
-  participants: string[];
-  meetingLink?: string;
-  whiteboardEnabled: boolean;
-  chatEnabled: boolean;
-  workspaceId?: string;
-  status: 'active' | 'ended';
-  createdAt: Date;
-}
-
 export interface Workspace {
   id: string;
   name: string;
@@ -105,7 +92,6 @@ export interface Message {
   content: string;
   senderId: string;
   workspaceId?: string;
-  studyRoomId?: string;
   timestamp: Date;
   reactions: Reaction[];
   mentions: string[];
