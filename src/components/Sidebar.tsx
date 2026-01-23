@@ -18,7 +18,6 @@ export const Sidebar = ({ currentView, onViewChange }: SidebarProps) => {
     { id: 'assignments', label: 'Assignments', icon: FileText },
     { id: 'quizzes', label: 'MCQ Quizzes', icon: Brain },
     { id: 'whiteboard', label: 'Whiteboard', icon: Presentation },
-    { id: 'study-rooms', label: 'Study Rooms', icon: Users },
     { id: 'workspaces', label: 'Workspaces', icon: FolderOpen },
     { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
     { id: 'chat', label: 'Community Chat', icon: MessageSquare },

@@ -1,13 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Plus, Video, Bell, BellOff, ExternalLink, Edit, Trash2, Users, Calendar, Clock } from 'lucide-react';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
+import { supabase } from '../lib/supabase';
 import { Meeting } from '../types';
 
 export const MeetingRooms = () => {
-  const { currentUser, meetings, users, addMeeting, updateMeeting, deleteMeeting } = useApp();
+  const { currentUser, meetings, users, addMeeting, updateMeeting, deleteMeeting, loading } = useApp();
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel('meetings')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'meetings' }, () => {})
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -19,36 +33,45 @@ export const MeetingRooms = () => {
     reminderEnabled: true,
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
 
-    if (editingMeeting) {
-      updateMeeting(editingMeeting.id, {
-        ...formData,
-        scheduledTime: new Date(formData.scheduledTime),
-      });
-      setEditingMeeting(null);
-    } else {
-      addMeeting({
-        ...formData,
-        scheduledTime: new Date(formData.scheduledTime),
-        createdBy: currentUser.id,
-        acceptedPeers: [],
-        status: 'upcoming',
-      });
-    }
+    setSubmitting(true);
+    try {
+      if (editingMeeting) {
+        await updateMeeting(editingMeeting.id, {
+          ...formData,
+          scheduledTime: new Date(formData.scheduledTime),
+        });
+        toast.success('Meeting updated!');
+        setEditingMeeting(null);
+      } else {
+        await addMeeting({
+          ...formData,
+          scheduledTime: new Date(formData.scheduledTime),
+          createdBy: currentUser.id,
+          acceptedPeers: [],
+          status: 'upcoming',
+        });
+        toast.success('Meeting created!');
+      }
 
-    setShowCreateForm(false);
-    setFormData({
-      title: '',
-      description: '',
-      meetingType: 'zoom',
-      meetingLink: '',
-      scheduledTime: '',
-      invitedPeers: [],
-      reminderEnabled: true,
-    });
+      setShowCreateForm(false);
+      setFormData({
+        title: '',
+        description: '',
+        meetingType: 'zoom',
+        meetingLink: '',
+        scheduledTime: '',
+        invitedPeers: [],
+        reminderEnabled: true,
+      });
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to save meeting');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleEdit = (meeting: Meeting) => {

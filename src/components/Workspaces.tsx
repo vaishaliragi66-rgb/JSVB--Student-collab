@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Plus, FolderOpen, Users } from 'lucide-react';
-import { toast } from 'sonner@2.0.3';
+import { toast } from 'sonner';
+import { supabase } from '../lib/supabase';
 
 export const Workspaces = () => {
   const { currentUser, workspaces, users, createWorkspace, joinWorkspace } = useApp();

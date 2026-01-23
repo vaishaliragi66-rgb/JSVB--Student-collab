@@ -1,12 +1,38 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Trophy, TrendingUp, Flame, Award, Calendar, Target } from 'lucide-react';
 import { format } from 'date-fns';
+import { supabase } from '../lib/supabase';
 
 export const Profile = () => {
-  const { currentUser, assignments, quizAttempts, workspaces } = useApp();
+  const { currentUser, assignments, quizAttempts, workspaces, loading } = useApp();
 
-  if (!currentUser) return null;
+  // Subscribe to profile updates
+  useEffect(() => {
+    if (!currentUser) return;
+    
+    const channel = supabase
+      .channel(`user:${currentUser.id}`)
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'users',
+        filter: `id=eq.${currentUser.id}`,
+      }, () => {
+        // Profile updated
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [currentUser?.id]);
+
+  if (loading || !currentUser) return (
+    <div className="p-8 max-w-6xl mx-auto">
+      <div className="text-center">Loading...</div>
+    </div>
+  );
 
   const completedAssignments = assignments.filter(a =>
     a.submissions.some(s => s.userId === currentUser.id && s.status === 'completed')
@@ -45,7 +71,7 @@ export const Profile = () => {
                 Level {currentUser.level}
               </span>
               <span className="text-sm">
-                Member since {format(new Date(currentUser.createdAt), 'MMM yyyy')}
+                Member since {currentUser.createdAt ? format(new Date(currentUser.createdAt), 'MMM yyyy') : 'Recently'}
               </span>
             </div>
           </div>

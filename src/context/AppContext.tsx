@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
-import { User, Meeting, Assignment, Quiz, StudyRoom, Workspace, Message, Notification, LeaderboardEntry, Medal, Document, QuizAttempt } from '../types';
+import { User, Meeting, Assignment, Quiz, Workspace, Message, Notification, LeaderboardEntry, Medal, Document, QuizAttempt } from '../types';
+import { authService, usersService, meetingsService, messagesService } from '../lib/api';
+import { supabase } from '../lib/supabase';
 
 interface AppContextType {
   currentUser: User | null;
@@ -7,34 +9,31 @@ interface AppContextType {
   meetings: Meeting[];
   assignments: Assignment[];
   quizzes: Quiz[];
-  studyRooms: StudyRoom[];
   workspaces: Workspace[];
   messages: Message[];
   notifications: Notification[];
   documents: Document[];
   quizAttempts: QuizAttempt[];
   leaderboard: LeaderboardEntry[];
+  loading: boolean;
   
   // Actions
-  login: (username: string, password: string) => boolean;
-  logout: () => void;
-  signup: (username: string, email: string, password: string) => boolean;
-  addMeeting: (meeting: Omit<Meeting, 'id'>) => void;
-  updateMeeting: (id: string, updates: Partial<Meeting>) => void;
-  deleteMeeting: (id: string) => void;
-  addAssignment: (assignment: Omit<Assignment, 'id'>) => void;
-  submitAssignment: (assignmentId: string, fileUrl?: string) => void;
-  addQuiz: (quiz: Omit<Quiz, 'id'>) => void;
-  submitQuizAttempt: (attempt: Omit<QuizAttempt, 'id'>) => void;
-  createStudyRoom: (room: Omit<StudyRoom, 'id'>) => void;
-  joinStudyRoom: (roomId: string) => void;
-  leaveStudyRoom: (roomId: string) => void;
-  createWorkspace: (workspace: Omit<Workspace, 'id'>) => void;
-  joinWorkspace: (workspaceId: string) => void;
-  sendMessage: (message: Omit<Message, 'id' | 'timestamp'>) => void;
-  addPoints: (points: number, reason: string) => void;
-  markNotificationRead: (notificationId: string) => void;
-  uploadDocument: (doc: Omit<Document, 'id'>) => void;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  signup: (email: string, password: string, username: string) => Promise<void>;
+  addMeeting: (meeting: Omit<Meeting, 'id'>) => Promise<void>;
+  updateMeeting: (id: string, updates: Partial<Meeting>) => Promise<void>;
+  deleteMeeting: (id: string) => Promise<void>;
+  addAssignment: (assignment: Omit<Assignment, 'id'>) => Promise<void>;
+  submitAssignment: (assignmentId: string, fileUrl?: string) => Promise<void>;
+  addQuiz: (quiz: Omit<Quiz, 'id'>) => Promise<void>;
+  submitQuizAttempt: (attempt: Omit<QuizAttempt, 'id'>) => Promise<void>;
+  createWorkspace: (workspace: Omit<Workspace, 'id'>) => Promise<void>;
+  joinWorkspace: (workspaceId: string) => Promise<void>;
+  sendMessage: (message: Omit<Message, 'id' | 'timestamp'>) => Promise<void>;
+  addPoints: (points: number, reason: string) => Promise<void>;
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  uploadDocument: (doc: Omit<Document, 'id'>) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -47,441 +46,382 @@ export const useApp = () => {
   return context;
 };
 
-// Mock data
-const mockUsers: User[] = [
-  {
-    id: '1',
-    username: 'alex_student',
-    email: 'alex@student.com',
-    points: 450,
-    level: 8,
-    streak: 12,
-    medals: [
-      { id: 'm1', name: 'First Assignment', description: 'Complete your first assignment', icon: '🏆', earnedAt: new Date('2024-01-15') },
-      { id: 'm2', name: '7-Day Streak', description: 'Log in for 7 consecutive days', icon: '🔥', earnedAt: new Date('2024-01-20') },
-      { id: 'm3', name: 'Quiz Master', description: 'Score 100% on 5 quizzes', icon: '📚', earnedAt: new Date('2024-01-18') },
-    ],
-    createdAt: new Date('2024-01-10'),
-  },
-  {
-    id: '2',
-    username: 'sarah_learns',
-    email: 'sarah@student.com',
-    points: 520,
-    level: 9,
-    streak: 15,
-    medals: [
-      { id: 'm4', name: 'Whiteboard Teacher', description: 'Help 10+ peers', icon: '🎨', earnedAt: new Date('2024-01-19') },
-    ],
-    createdAt: new Date('2024-01-08'),
-  },
-  {
-    id: '3',
-    username: 'mike_study',
-    email: 'mike@student.com',
-    points: 380,
-    level: 7,
-    streak: 8,
-    medals: [],
-    createdAt: new Date('2024-01-12'),
-  },
-];
-
 export const AppProvider = ({ children }: { children: ReactNode }) => {
-  const [currentUser, setCurrentUser] = useState<User | null>(mockUsers[0]);
-  const [users, setUsers] = useState<User[]>(mockUsers);
-  const [meetings, setMeetings] = useState<Meeting[]>([
-    {
-      id: 'mt1',
-      title: 'Calculus Study Session',
-      description: 'Review for midterm exam',
-      meetingType: 'zoom',
-      meetingLink: 'https://zoom.us/j/123456789',
-      scheduledTime: new Date('2026-01-22T14:00:00'),
-      createdBy: '1',
-      invitedPeers: ['2', '3'],
-      acceptedPeers: ['2'],
-      reminderEnabled: true,
-      status: 'upcoming',
-    },
-    {
-      id: 'mt2',
-      title: 'Physics Problem Solving',
-      description: 'Work through chapter 5 problems together',
-      meetingType: 'google-meet',
-      meetingLink: 'https://meet.google.com/abc-defg-hij',
-      scheduledTime: new Date('2026-01-23T16:30:00'),
-      createdBy: '2',
-      invitedPeers: ['1', '3'],
-      acceptedPeers: ['1', '3'],
-      reminderEnabled: true,
-      status: 'upcoming',
-    },
-  ]);
-  
-  const [assignments, setAssignments] = useState<Assignment[]>([
-    {
-      id: 'a1',
-      title: 'Linear Algebra Problem Set',
-      description: 'Complete exercises 1-20 from chapter 3',
-      difficulty: 'medium',
-      points: 30,
-      workspaceId: 'w1',
-      createdBy: '2',
-      dueDate: new Date('2026-01-25'),
-      submissions: [
-        { userId: '1', submittedAt: new Date('2026-01-20'), status: 'completed' },
-      ],
-      createdAt: new Date('2026-01-15'),
-    },
-  ]);
-
-  const [quizzes, setQuizzes] = useState<Quiz[]>([
-    {
-      id: 'q1',
-      title: 'Calculus Derivatives Quiz',
-      description: 'Test your knowledge on basic derivatives',
-      questions: [
-        {
-          id: 'qq1',
-          question: 'What is the derivative of x²?',
-          options: ['x', '2x', 'x²', '2'],
-          correctAnswer: 1,
-        },
-        {
-          id: 'qq2',
-          question: 'What is the derivative of sin(x)?',
-          options: ['cos(x)', '-cos(x)', 'sin(x)', 'tan(x)'],
-          correctAnswer: 0,
-        },
-      ],
-      workspaceId: 'w1',
-      createdBy: '1',
-      timeLimit: 15,
-      points: 20,
-      createdAt: new Date('2026-01-18'),
-    },
-  ]);
-
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [quizAttempts, setQuizAttempts] = useState<QuizAttempt[]>([]);
-
-  const [studyRooms, setStudyRooms] = useState<StudyRoom[]>([
-    {
-      id: 'sr1',
-      name: 'Math Study Group',
-      createdBy: '1',
-      participants: ['1', '2'],
-      meetingLink: 'https://zoom.us/j/987654321',
-      whiteboardEnabled: true,
-      chatEnabled: true,
-      workspaceId: 'w1',
-      status: 'active',
-      createdAt: new Date('2026-01-21T10:00:00'),
-    },
-  ]);
-
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([
-    {
-      id: 'w1',
-      name: 'Advanced Mathematics',
-      description: 'Study group for Calculus and Linear Algebra',
-      createdBy: '1',
-      members: ['1', '2', '3'],
-      assignments: ['a1'],
-      quizzes: ['q1'],
-      documents: [],
-      createdAt: new Date('2026-01-10'),
-    },
-  ]);
-
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 'msg1',
-      content: 'Hey everyone! Ready for the study session tomorrow?',
-      senderId: '1',
-      workspaceId: 'w1',
-      timestamp: new Date('2026-01-21T09:00:00'),
-      reactions: [{ emoji: '👍', userId: '2' }],
-      mentions: [],
-    },
-  ]);
-
-  const [notifications, setNotifications] = useState<Notification[]>([
-    {
-      id: 'n1',
-      type: 'meeting',
-      title: 'Meeting Reminder',
-      message: 'Calculus Study Session starts in 1 hour',
-      read: false,
-      timestamp: new Date('2026-01-21T13:00:00'),
-    },
-    {
-      id: 'n2',
-      type: 'achievement',
-      title: 'New Medal Earned!',
-      message: 'You earned the "Quiz Master" medal!',
-      read: false,
-      timestamp: new Date('2026-01-20T15:30:00'),
-    },
-  ]);
-
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
-
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  // Update leaderboard when users change
+  // Initialize session on mount
   useEffect(() => {
-    const sorted = [...users]
-      .sort((a, b) => b.points - a.points)
-      .map((user, index) => ({
-        userId: user.id,
-        username: user.username,
-        avatar: user.avatar,
-        points: user.points,
-        level: user.level,
-        streak: user.streak,
-        completedTasks: assignments.filter(a => 
-          a.submissions.some(s => s.userId === user.id && s.status === 'completed')
-        ).length,
-        rank: index + 1,
-      }));
-    setLeaderboard(sorted);
-  }, [users, assignments]);
+    let mounted = true;
+    let isInitializing = true;
 
-  const login = (username: string, password: string): boolean => {
-    const user = users.find(u => u.username === username);
-    if (user) {
-      setCurrentUser(user);
-      return true;
-    }
-    return false;
-  };
-
-  const logout = () => {
-    setCurrentUser(null);
-  };
-
-  const signup = (username: string, email: string, password: string): boolean => {
-    if (users.some(u => u.username === username || u.email === email)) {
-      return false;
-    }
-    const newUser: User = {
-      id: `user_${Date.now()}`,
-      username,
-      email,
-      points: 0,
-      level: 1,
-      streak: 0,
-      medals: [],
-      createdAt: new Date(),
-    };
-    setUsers([...users, newUser]);
-    setCurrentUser(newUser);
-    return true;
-  };
-
-  const addMeeting = (meeting: Omit<Meeting, 'id'>) => {
-    const newMeeting: Meeting = {
-      ...meeting,
-      id: `mt_${Date.now()}`,
-    };
-    setMeetings([...meetings, newMeeting]);
-    
-    // Add notification
-    const notification: Notification = {
-      id: `n_${Date.now()}`,
-      type: 'meeting',
-      title: 'New Meeting Created',
-      message: `Meeting "${meeting.title}" scheduled`,
-      read: false,
-      timestamp: new Date(),
-    };
-    setNotifications([...notifications, notification]);
-  };
-
-  const updateMeeting = (id: string, updates: Partial<Meeting>) => {
-    setMeetings(meetings.map(m => m.id === id ? { ...m, ...updates } : m));
-  };
-
-  const deleteMeeting = (id: string) => {
-    setMeetings(meetings.filter(m => m.id !== id));
-  };
-
-  const addAssignment = (assignment: Omit<Assignment, 'id'>) => {
-    const newAssignment: Assignment = {
-      ...assignment,
-      id: `a_${Date.now()}`,
-    };
-    setAssignments([...assignments, newAssignment]);
-  };
-
-  const submitAssignment = (assignmentId: string, fileUrl?: string) => {
-    if (!currentUser) return;
-    
-    setAssignments(assignments.map(a => {
-      if (a.id === assignmentId) {
-        return {
-          ...a,
-          submissions: [
-            ...a.submissions,
-            {
-              userId: currentUser.id,
-              submittedAt: new Date(),
-              fileUrl,
-              status: 'completed' as const,
-            },
-          ],
-        };
-      }
-      return a;
-    }));
-
-    // Award points
-    const assignment = assignments.find(a => a.id === assignmentId);
-    if (assignment) {
-      addPoints(assignment.points, `Completed ${assignment.title}`);
-    }
-  };
-
-  const addQuiz = (quiz: Omit<Quiz, 'id'>) => {
-    const newQuiz: Quiz = {
-      ...quiz,
-      id: `q_${Date.now()}`,
-    };
-    setQuizzes([...quizzes, newQuiz]);
-  };
-
-  const submitQuizAttempt = (attempt: Omit<QuizAttempt, 'id'>) => {
-    const newAttempt: QuizAttempt = {
-      ...attempt,
-      id: `qa_${Date.now()}`,
-    };
-    setQuizAttempts([...quizAttempts, newAttempt]);
-
-    // Award points based on score
-    const quiz = quizzes.find(q => q.id === attempt.quizId);
-    if (quiz) {
-      const earnedPoints = Math.floor((attempt.score / 100) * quiz.points);
-      addPoints(earnedPoints, `Quiz: ${quiz.title}`);
-    }
-  };
-
-  const createStudyRoom = (room: Omit<StudyRoom, 'id'>) => {
-    const newRoom: StudyRoom = {
-      ...room,
-      id: `sr_${Date.now()}`,
-    };
-    setStudyRooms([...studyRooms, newRoom]);
-  };
-
-  const joinStudyRoom = (roomId: string) => {
-    if (!currentUser) return;
-    setStudyRooms(studyRooms.map(room => {
-      if (room.id === roomId && !room.participants.includes(currentUser.id)) {
-        return { ...room, participants: [...room.participants, currentUser.id] };
-      }
-      return room;
-    }));
-  };
-
-  const leaveStudyRoom = (roomId: string) => {
-    if (!currentUser) return;
-    setStudyRooms(studyRooms.map(room => {
-      if (room.id === roomId) {
-        return { ...room, participants: room.participants.filter(p => p !== currentUser.id) };
-      }
-      return room;
-    }));
-  };
-
-  const createWorkspace = (workspace: Omit<Workspace, 'id'>) => {
-    const newWorkspace: Workspace = {
-      ...workspace,
-      id: `w_${Date.now()}`,
-    };
-    setWorkspaces([...workspaces, newWorkspace]);
-  };
-
-  const joinWorkspace = (workspaceId: string) => {
-    if (!currentUser) return;
-    setWorkspaces(workspaces.map(w => {
-      if (w.id === workspaceId && !w.members.includes(currentUser.id)) {
-        return { ...w, members: [...w.members, currentUser.id] };
-      }
-      return w;
-    }));
-  };
-
-  const sendMessage = (message: Omit<Message, 'id' | 'timestamp'>) => {
-    const newMessage: Message = {
-      ...message,
-      id: `msg_${Date.now()}`,
-      timestamp: new Date(),
-    };
-    setMessages([...messages, newMessage]);
-    
-    // Award 1 point (max 10/day)
-    addPoints(1, 'Community chat participation');
-  };
-
-  const addPoints = (points: number, reason: string) => {
-    if (!currentUser) return;
-    
-    setUsers(users.map(u => {
-      if (u.id === currentUser.id) {
-        const newPoints = u.points + points;
-        const newLevel = Math.floor(newPoints / 50) + 1;
-        
-        // Check for level up
-        if (newLevel > u.level) {
-          const levelUpNotification: Notification = {
-            id: `n_${Date.now()}_levelup`,
-            type: 'achievement',
-            title: 'Level Up!',
-            message: `You reached level ${newLevel}!`,
-            read: false,
-            timestamp: new Date(),
-          };
-          setNotifications(prev => [...prev, levelUpNotification]);
+    const checkSession = async () => {
+      try {
+        const user = await authService.getCurrentUser();
+        if (mounted && user) {
+          const profile = await usersService.getUserProfile(user.id);
+          if (mounted) {
+            setCurrentUser(profile ?? null);
+          }
         }
-        
-        return { ...u, points: newPoints, level: newLevel };
+      } catch (error: any) {
+        if (mounted && error.name !== 'AbortError' && !error.message?.includes('AbortError')) {
+          console.error('Session check failed:', error);
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+          isInitializing = false;
+        }
       }
-      return u;
-    }));
+    };
 
-    // Update current user
-    setCurrentUser(prev => {
-      if (!prev) return prev;
-      const newPoints = prev.points + points;
-      const newLevel = Math.floor(newPoints / 50) + 1;
-      return { ...prev, points: newPoints, level: newLevel };
+    checkSession();
+
+    // Subscribe to auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (!mounted) return;
+      if (isInitializing) return;
+
+      if (session?.user) {
+        try {
+          const profile = await usersService.getUserProfile(session.user.id);
+          if (mounted) {
+            setCurrentUser(profile ?? null);
+            loadAllData().catch(console.error);
+          }
+        } catch (error: any) {
+          if (mounted && error.name !== 'AbortError' && !error.message?.includes('AbortError')) {
+            console.error('Failed to load user profile on auth change:', error);
+            if (!error.message?.includes('Database tables')) {
+              setCurrentUser(null);
+            }
+          }
+        }
+      } else {
+        if (mounted) {
+          setCurrentUser(null);
+          setUsers([]);
+          setMeetings([]);
+        }
+      }
     });
 
-    // Add notification
-    const notification: Notification = {
-      id: `n_${Date.now()}`,
-      type: 'achievement',
-      title: 'Points Earned',
-      message: `+${points} points: ${reason}`,
-      read: false,
-      timestamp: new Date(),
+    return () => {
+      mounted = false;
+      subscription?.unsubscribe();
     };
-    setNotifications(prev => [...prev, notification]);
+  }, []);
+
+  // Update leaderboard when users or assignments change
+  useEffect(() => {
+    if (users.length > 0) {
+      const sorted = [...users]
+        .sort((a, b) => (b.points ?? 0) - (a.points ?? 0))
+        .map((user, index) => ({
+          userId: user.id,
+          username: user.username,
+          avatar: user.avatar,
+          points: user.points ?? 0,
+          level: user.level ?? 1,
+          streak: user.streak ?? 0,
+          completedTasks: assignments.filter(a => 
+            a.submissions?.some(s => s.userId === user.id && s.status === 'completed')
+          ).length,
+          rank: index + 1,
+        }));
+      setLeaderboard(sorted);
+    }
+  }, [users, assignments]);
+
+  const loadAllData = async () => {
+    try {
+      const allUsers = await usersService.getAllUsers();
+      setUsers(allUsers ?? []);
+
+      const currentUserData = await authService.getCurrentUser();
+      if (currentUserData) {
+        const userMeetings = await meetingsService.getMeetings(currentUserData.id);
+        setMeetings(userMeetings ?? []);
+      }
+    } catch (error: any) {
+      if (error.name !== 'AbortError' && !error.message?.includes('AbortError')) {
+        console.error('Error loading data:', error);
+      }
+    }
   };
 
-  const markNotificationRead = (notificationId: string) => {
-    setNotifications(notifications.map(n => 
-      n.id === notificationId ? { ...n, read: true } : n
-    ));
+  const login = async (email: string, password: string) => {
+    try {
+      const session = await authService.login(email, password);
+      if (session?.user) {
+        const profile = await usersService.getUserProfile(session.user.id);
+        if (profile) {
+          setCurrentUser(profile);
+        } else {
+          setCurrentUser({
+            id: 'temp-' + session.user.id,
+            auth_id: session.user.id,
+            username: session.user.email?.split('@')[0] || 'User',
+            email: session.user.email || '',
+            avatar: '',
+            bio: '',
+            full_name: '',
+            level: 1,
+            points: 0,
+            study_hours: 0,
+            completed_assignments: 0,
+            completed_quizzes: 0,
+            streak: 0,
+            medals: [],
+            created_at: new Date().toISOString(),
+            createdAt: new Date(),
+          });
+        }
+        setLoading(false);
+        loadAllData().catch(console.error);
+      }
+    } catch (error: any) {
+      const message = error.message || 'Login failed';
+      if (message.includes('Invalid login credentials')) {
+        throw new Error('Invalid email or password. Please try again.');
+      }
+      throw error;
+    }
   };
 
-  const uploadDocument = (doc: Omit<Document, 'id'>) => {
-    const newDoc: Document = {
-      ...doc,
-      id: `doc_${Date.now()}`,
-    };
-    setDocuments([...documents, newDoc]);
+  const logout = async () => {
+    try {
+      await authService.logout();
+      setCurrentUser(null);
+      setUsers([]);
+      setMeetings([]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Logout failed');
+    }
+  };
+
+  const signup = async (email: string, password: string, username: string) => {
+    try {
+      const user = await authService.signup(email, password, username);
+      if (user.user) {
+        console.log('✅ Account created!');
+        await new Promise(r => setTimeout(r, 500));
+        await login(email, password);
+      }
+    } catch (error: any) {
+      const message = error.message || 'Signup failed';
+      if (message.includes('already registered') || message.includes('duplicate')) {
+        throw new Error('This email is already registered. Please try logging in.');
+      } else if (message.includes('password')) {
+        throw new Error('Password must be at least 6 characters');
+      }
+      throw error;
+    }
+  };
+
+  // --------------------------
+  // CRUD functions (assignments, meetings, quizzes, rooms, workspace, messages)
+  // with safe optional chaining and nullish coalescing
+  // --------------------------
+  
+  const addMeeting = async (meeting: Omit<Meeting, 'id'>) => {
+    try {
+      const newMeeting = await meetingsService.createMeeting(meeting);
+      setMeetings([...meetings, newMeeting]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to create meeting');
+    }
+  };
+
+  const updateMeeting = async (id: string, updates: Partial<Meeting>) => {
+    try {
+      const updated = await meetingsService.updateMeeting(id, updates);
+      setMeetings(meetings.map(m => m.id === id ? updated : m));
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to update meeting');
+    }
+  };
+
+  const deleteMeeting = async (id: string) => {
+    try {
+      await meetingsService.deleteMeeting(id);
+      setMeetings(meetings.filter(m => m.id !== id));
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to delete meeting');
+    }
+  };
+
+  const addAssignment = async (assignment: Omit<Assignment, 'id'>) => {
+    try {
+      const { data, error } = await supabase
+        .from('assignments')
+        .insert([assignment])
+        .select()
+        .single();
+
+      if (error || !data) throw error ?? new Error('No data returned from Supabase');
+      setAssignments([...assignments, data]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to create assignment');
+    }
+  };
+
+  const submitAssignment = async (assignmentId: string, fileUrl?: string) => {
+    try {
+      if (!currentUser) throw new Error('No user logged in');
+
+      const { data, error } = await supabase
+        .from('submissions')
+        .insert([{
+          assignment_id: assignmentId,
+          user_id: currentUser.id,
+          file_url: fileUrl,
+          submitted_at: new Date().toISOString(),
+          status: 'completed',
+        }])
+        .select();
+
+      if (error || !data) throw error ?? new Error('No submission returned');
+
+      const assignment = assignments.find(a => a.id === assignmentId);
+      if (assignment) await addPoints(assignment.points ?? 0, `Completed ${assignment.title}`);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to submit assignment');
+    }
+  };
+
+  const addQuiz = async (quiz: Omit<Quiz, 'id'>) => {
+    try {
+      const { data, error } = await supabase
+        .from('quizzes')
+        .insert([quiz])
+        .select()
+        .single();
+
+      if (error || !data) throw error ?? new Error('No data returned from Supabase');
+      setQuizzes([...quizzes, data]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to create quiz');
+    }
+  };
+
+  const submitQuizAttempt = async (attempt: Omit<QuizAttempt, 'id'>) => {
+    try {
+      const { data, error } = await supabase
+        .from('quiz_attempts')
+        .insert([{ ...attempt, completed_at: new Date().toISOString() }])
+        .select()
+        .single();
+
+      if (error || !data) throw error ?? new Error('No data returned from Supabase');
+      setQuizAttempts([...quizAttempts, data]);
+
+      const quiz = quizzes.find(q => q.id === attempt.quizId);
+      if (quiz) {
+        const earnedPoints = Math.floor((attempt.score ?? 0) / 100 * (quiz.points ?? 0));
+        await addPoints(earnedPoints, `Quiz: ${quiz.title}`);
+      }
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to submit quiz');
+    }
+  };
+
+  const createWorkspace = async (workspace: Omit<Workspace, 'id'>) => {
+    try {
+      const { data, error } = await supabase.from('workspaces').insert([workspace]).select().single();
+      if (error || !data) throw error ?? new Error('No data returned');
+      setWorkspaces([...workspaces, data]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to create workspace');
+    }
+  };
+
+  const joinWorkspace = async (workspaceId: string) => {
+    try {
+      if (!currentUser) throw new Error('No user logged in');
+
+      const { error } = await supabase.from('workspace_members').insert([{ workspace_id: workspaceId, user_id: currentUser.id }]);
+      if (error) throw error;
+
+      setWorkspaces(workspaces.map(w => {
+        if (w.id === workspaceId) {
+          const members = w.members ?? [];
+          if (!members.includes(currentUser.id)) members.push(currentUser.id);
+          return { ...w, members };
+        }
+        return w;
+      }));
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to join workspace');
+    }
+  };
+
+  const sendMessage = async (message: Omit<Message, 'id' | 'timestamp'>) => {
+    try {
+      const { data, error } = await supabase.from('messages').insert([{ ...message, timestamp: new Date().toISOString() }]).select().single();
+      if (error || !data) throw error ?? new Error('No data returned');
+      setMessages([...messages, data]);
+      await addPoints(1, 'Community chat participation');
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to send message');
+    }
+  };
+
+  const addPoints = async (points: number, reason: string) => {
+    try {
+      if (!currentUser) throw new Error('No user logged in');
+
+      const newPoints = (currentUser.points ?? 0) + points;
+      const newLevel = Math.floor(newPoints / 50) + 1;
+
+      const { data, error } = await supabase.from('users').update({ points: newPoints, level: newLevel }).eq('id', currentUser.id).select().single();
+      if (error || !data) throw error ?? new Error('No data returned');
+      setCurrentUser(data);
+      setUsers(users.map(u => u.id === currentUser.id ? data : u));
+
+      const { error: notifError } = await supabase.from('notifications').insert([{
+        user_id: currentUser.id,
+        type: 'achievement',
+        title: 'Points Earned',
+        message: `+${points} points: ${reason}`,
+        read: false,
+        timestamp: new Date().toISOString(),
+      }]);
+      if (notifError) console.error('Failed to create notification:', notifError);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to add points');
+    }
+  };
+
+  const markNotificationRead = async (notificationId: string) => {
+    try {
+      const { error } = await supabase.from('notifications').update({ read: true }).eq('id', notificationId);
+      if (error) throw error;
+      setNotifications(notifications.map(n => n.id === notificationId ? { ...n, read: true } : n));
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to mark notification as read');
+    }
+  };
+
+  const uploadDocument = async (doc: Omit<Document, 'id'>) => {
+    try {
+      const { data, error } = await supabase.from('documents').insert([doc]).select().single();
+      if (error || !data) throw error ?? new Error('No data returned');
+      setDocuments([...documents, data]);
+    } catch (error: any) {
+      throw new Error(error.message || 'Failed to upload document');
+    }
   };
 
   return (
@@ -491,13 +431,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       meetings,
       assignments,
       quizzes,
-      studyRooms,
       workspaces,
       messages,
       notifications,
       documents,
       quizAttempts,
       leaderboard,
+      loading,
       login,
       logout,
       signup,
@@ -508,9 +448,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       submitAssignment,
       addQuiz,
       submitQuizAttempt,
-      createStudyRoom,
-      joinStudyRoom,
-      leaveStudyRoom,
       createWorkspace,
       joinWorkspace,
       sendMessage,
